@@ -113,14 +113,14 @@ def _theta(shape, R, c, t):
     return torch.cat([P @ M @ P, (b @ P.T)[:, :, None]], dim=2)       # (B,3,4)
 
 
-def warp(img, R, t, shape, center=None):
-    """img: (B, 1, X, Y, Z)；按 (R, t) 做一次三线性重采样。"""
+def warp(img, R, t, shape, center=None, mode="bilinear"):
+    """img: (B, 1, X, Y, Z)；按 (R, t) 做一次重采样（分割 mask 用 mode="nearest"）。"""
     B = img.shape[0]
     c = center if center is not None else torch.tensor(
         [(s - 1) / 2.0 for s in shape], device=img.device).expand(B, 3)
     c = c.expand(B, 3)
     grid = F.affine_grid(_theta(shape, R, c, t), (B, 1, *shape), align_corners=True)
-    return F.grid_sample(img, grid, mode="bilinear", padding_mode="zeros", align_corners=True)
+    return F.grid_sample(img, grid, mode=mode, padding_mode="zeros", align_corners=True)
 
 
 def warp_points(pts, R, t, shape, center=None):
