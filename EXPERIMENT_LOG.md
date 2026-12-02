@@ -1,5 +1,13 @@
-# Merlin × Valve 实验日志 (v0.15 · Merlin 栅格)
+# Merlin × Valve 实验日志 (v0.17 · Merlin 栅格)
 
+> **v0.17**（2026-12-02）：实验矩阵更新：**E10（1864 数据消融）暂缓并从矩阵移除**；新增后续计划
+> **E5 瓣环平面自动定位（夹角 4°、中心 ~2 mm）、E6 窦最低点 + 左冠开口（CNN 基线 → RL 修正，
+> 平均距离 +1 mm 左右）、E7 钙化 3D 坐标 + LBBB 预测（F1 0.85）**。
+>
+> **v0.16**（2026-12-02）：**修正 §4 实验矩阵**：E3 的最终配置标为 E3c（SimSiam），补上 4 个自监督消融
+> （E3/E3b/E3c/E3d）；删除 E1（冻结编码器），**分割任务改为 E4**（主动脉根 + 钙化，E3c 初始化，
+> 3 折 × 2 于 12-02 开跑）。主结论不变。
+>
 > **v0.15**（2026-11-27）：**E3d（SimSiam 200 ep + enc lr 2e-5）跑完**：**2.80 ± 0.12 mm**（§12.8），
 > 没有超过 E3c（2.67 ± 0.21）；与 E3c 的配对 Wilcoxon p=0.041（方向 E3c 更好），SSL loss 到 −0.994
 > 提示对齐过强。**SimSiam 目前的甜点是 E3c（100 ep / 1e-5）。**
@@ -61,30 +69,29 @@
 
 ## 0. 一页结论
 
-1. 数据分工：**420 例下游 GT 做微调**；**2790 例预训练图像（2219 fct + 571 dicom）做自监督**，两者患者 ID 零重叠，全部从 release 原始图像开始处理。
-2. 栅格只有一种：**Merlin 栅格**，1.5×1.5×3.0 mm，224×224×160（336×336×480 mm FOV）。
-3. 必做回答两个问题，三条臂同一套 420 微调数据、同一套折、同一套 recipe：
-   - 主问题：**Merlin 预训练权重 + 微调，比同栅格从零训练的 SegResNetDS 好吗？** 分母 E0（scratch），分子 E2（Merlin）；
-   - 第二问：**在 2790 例上再做一段域内自监督，值不值？** E3（Merlin + 自监督）vs E2。
-4. 其余实验按结果触发，不预先烧卡。
-5. 裁剪中心已定（TotalSegmentator 心脏质心 + 群体偏移）；1444 例转换标注不进必做，只作为 E10 数据消融的监督数据。
-   1864 / 2790 的裁剪数据**暂不生成**（2026-11-19 已停止管线并删除半成品），E10 / E3 开跑前再重建。carry 外部验证按原计划。
-6. **E0 已完成**（2026-11-20，§12.1）：3 折 val MRE **3.89 ± 0.24 mm**、SDR@5 **0.894 ± 0.025**，
-   合计 9.75 h（三折都在 300 epoch 前早停）。E2 的对照分母已就位。
-7. **E2 已完成**（2026-11-21，§12.3）：并集 Dice 下 3 折 val MRE **2.89 ± 0.38 mm**、SDR@5 **0.924 ± 0.012**，
-   合计 4.87 h。与 E0 旧掩蔽数字比低约 1.0 mm，但 E0 用并集 Dice 重跑后才是同协议对照。
-8. **E0 并集 Dice 重跑完成**（2026-11-24，§12.4）：3 折 val MRE **3.23 ± 1.53 mm**、SDR@5 **0.932 ± 0.019**，
-   合计 10.96 h。同协议逐病例配对：均值差 0.34 mm 不显著、典型病例 E0 更准，
-   **Merlin 预训练无稳定精度优势**，只在"大错更少"上有可复现的差异（>10 mm 病例 5 vs 10）。
-9. **E3 已完成**（2026-11-25，§12.6）：并集 Dice 下 3 折 val MRE **2.91 ± 0.20 mm**、SDR@5 **0.924 ± 0.022**，
-   合计 4.23 h。与 E2 同协议配对差 +0.02 mm（CI 跨 0）→ **域内自监督无可用增益**。
-   三条必做臂结论：E2 ≈ E3 < E0（均值），典型病例 E0 更准，Merlin 的优势是 >10 mm 大错更少
-   （E3 3 例 / E2 5 例 vs E0 10 例）。
-10. **更强 SSL 完成**（2026-11-26，§12.7）：E3b（SimMIM 100 ep / mask 0.75）**2.78 ± 0.32 mm**，
-    E3c（SimSiam）**2.67 ± 0.21 mm**。E3c 五臂均值最好、长尾最短（>10 mm 1 例、最大 11.8 mm），
-    但与 E2 的配对差 −0.21 mm（CI 跨 0）→ **SSL 仍无统计显著增益**，收益集中在"大错更少"。
-11. **E3d 完成**（2026-11-27，§12.8）：SimSiam 200 ep + enc lr 2e-5 → **2.80 ± 0.12 mm**，
-    未超过 E3c（2.67 ± 0.21），与 E3c 配对 p=0.041（E3c 更好）。**SSL 当前最优仍是 E3c**。
+**设定**：420 例下游 GT 做微调，2790 例预训练图像（2219 fct + 571 dicom，与下游患者零重叠）做自监督
+（实际可用 2786 例，4 例心脏分割失败）；carry 230 例作外部验证。栅格只有一种：Merlin
+1.5×1.5×3.0 mm，224×224×160，裁剪中心 = TotalSegmentator 心脏质心 + 群体偏移。
+1444 例转换标注只供 E10 数据消融。
+三条必做臂用同一套 420 例、同一折、同一 recipe（并集前景 Dice）：E0 从零（SegResNetDS）、
+E2 Merlin 权重、E3 Merlin + 自监督（最终 E3c SimSiam）。
+
+**结果**（3 折 val，并集 Dice）
+
+| 臂 | 初始化 | MRE (mm) | SDR@5 | >10 mm 病例 | 时长（含 SSL） |
+|---|---|---|---|---|---|
+| E0 | scratch | 3.23 ± 1.53 | 0.932 | 10 | 10.96 h |
+| E2 | Merlin | 2.89 ± 0.38 | 0.924 | 5 | 4.87 h |
+| **E3c** | Merlin + SimSiam | **2.67 ± 0.21** | 0.926 | **1** | 6.60 h |
+
+**结论**
+1. **Merlin 预训练 vs scratch**：均值低 0.3–0.6 mm，但 190 例逐病例配对不显著，典型病例 E0 反而更准
+   （中位 1.88 vs 2.23–2.26 mm）；可复现的收益只有"大错更少"（>10 mm：E0 10 / E2 5 / E3c 1）。
+2. **域内自监督**：四个变体里 E3c（SimSiam 100 ep）最优；相对 E2 −0.21 mm、CI 跨 0，**无统计显著增益**；
+   加长/提 lr（E3d）反而更差。SSL 的收益同样集中在长尾。
+3. 其余：当前跑 **E4 分割**（主动脉根 + 钙化，E3c 初始化）；E10 数据消融暂缓；后续 **E5–E7** 见 §4。
+
+细项：E0 重跑 §12.4；SSL 消融 §12.6–12.8；分割配方 §5.3。
 
 ---
 
@@ -201,7 +208,7 @@ CT patch (B,1,224,224,160)
 
 ---
 
-## 4. 实验矩阵（3 + 4）
+## 4. 实验矩阵（必做 3 + 条件 1 + 后续 3；E3 另有 4 个自监督消融）
 
 ### 必做
 
@@ -209,23 +216,38 @@ CT patch (B,1,224,224,160)
 |---|---|---|---|---|---|---|
 | **E0** | SegResNetDS | scratch | — | 420 下游 GT | 3 | 同栅格从零训练的基线（分母） |
 | **E2** | Merlin | Merlin 权重 | — | 420 下游 GT | 3 | 预训练权重值不值（分子） |
-| **E3** | Merlin | Merlin 权重 | **2790 例自监督（最终 SimSiam，§5.1）**（一次，与折无关） | 420 下游 GT | 3 | 域内自监督再适配值不值 |
+| **E3** | Merlin | Merlin 权重 | **2790 例自监督（最终 = E3c SimSiam，§5.2）**（一次，与折无关） | 420 下游 GT | 3 | 域内自监督再适配值不值 |
 
-三条臂必须跑满 3 折、同一套 recipe、同一套 fold 划分、**同一套 420 例微调数据**。
-自监督阶段只看预训练池图像（2790 例、零标签），不碰任何下游图像；E3 的 3 折共用同一份自监督编码器权重。
+三条臂必须跑满 3 折、同一套 recipe、同一套 fold 划分、**同一套 420 例微调数据**；loss 统一用
+并集前景 Dice（§12.2），E0 已按该损失重跑（§12.4）。自监督阶段只看预训练池图像（2790 例、
+零标签），不碰任何下游图像；E3 的 3 折共用同一份自监督编码器权重（E3c）。
 任何一折的 val 与外部集都只有下游人工标注（无标签噪声、无患者重叠）。
 
-### 条件触发（满足条件才跑，每个先只跑 fold 0）
+### E3 自监督消融（已跑完，§12.5–12.8）
+
+| ID | 目标 | 配置 | 3 折 val MRE | 结论 |
+|---|---|---|---|---|
+| E3 | SimMIM | 30 ep × 100 iter，mask 0.6 | 2.91 ± 0.20 | 与 E2 打平 |
+| E3b | SimMIM | 100 ep，mask 0.75 | 2.78 ± 0.32 | 略好 |
+| **E3c** | **SimSiam** | **100 ep，enc lr 1e-5** | **2.67 ± 0.21** | **最优，定为 E3 的最终配置** |
+| E3d | SimSiam | 200 ep，enc lr 2e-5 | 2.80 ± 0.12 | 加长/提 lr 反而更差 |
+
+### 条件触发（满足条件才跑；E4 是主结论后的分割，正在 3 折 × 2 跑）
 
 | ID | 触发条件 | 内容 |
 |---|---|---|
-| E1 | E2 没赢过 E0 | Merlin 冻结编码器——区分"权重没用"和"微调没调好" |
-| E5 | 获胜的 Merlin 臂（E2/E3）赢过 E0 且差距 > 1 mm | 钙化分割，从获胜臂初始化，看增益能否迁移 |
-| E4 | 同上 | 瓣环平面回归，从获胜臂初始化 |
-| **E10** | 出主结论后（用户关心数据来源的贡献） | **数据消融**：在获胜臂上把下游微调集从 420 换成 **1864**（420 下游 + 1444 转换标注），先 fold 0。开跑前先重建 1864 数据（§8.4）。回答"1444 例转换标注到底值多少"；子问题可把 1444 换成 803（去掉只有开口的 641 例），看 2 通道样本有没有拖后腿 |
+| **E4** | 出主结论后（用户要求） | **分割**：主动脉根 + 钙化，从 E3c 初始化，§5.3；2026-12-02 起 3 折 × 2 任务在跑；可选 scratch 基线 |
 
-**砍掉的**：E1b（部分解冻）、E2b（lr 5e-5）、E6（大 FOV 解耦）、E7（归一化消融）、spacing 对比（另一种栅格已取消）。这些都没有改变主结论的能力，只是把 3 天的事拖成 3 周。
-E3 这个编号原先预留给 spacing 对比，v0.7 起改用于域内自监督；E9 已删除。
+### 后续计划（E5–E7）
+
+| ID | 内容 | 指标 |
+|---|---|---|
+| **E5** | **瓣环平面自动定位**：整理并复用现有 CNN 代码，输出平面方向与中心点；以瓣环平面建立统一的方向和中心参照，便于比较不同病例的钙化位置及其与解剖结构的相对距离 | 平面夹角 **4°**，中心点距离约 **2 mm** |
+| **E6** | **窦最低点与左冠开口定位**：针对二叶瓣和三叶瓣，先用 CNN 建立定位基线，再尝试强化学习通过逐步修正改善 | 平均距离 **"+1 mm 左右"** |
+| **E7** | **钙化三维坐标与 LBBB 预测**：建立钙化的三维坐标描述，设计两条技术路线并比较；把钙化空间分布与 LBBB 预测关联，分析关键钙化区域对预测的贡献，增强可解释性 | 最好 **F1 = 0.85** |
+
+E6 用关键解剖点确定局部位置与方向；先以 CNN 建立基线，再检验强化学习能否通过逐步修正进一步改善定位。
+
 
 ---
 
@@ -251,7 +273,30 @@ norm: 图像固定 [−1000, 1000] → [0, 1]，同 Merlin
 641 例预训练只有 LCA/RCA，三窦通道的 existence=0（损失跳过），不是 -1（压假峰）——
 它们是"未标注"，不是"解剖上不存在"。（这条只影响 E10 的 1864 臂。）
 
-### 5.1 E3 自监督配方（一次性，与折无关）
+### 5.1 E2 实现（`valve_train/merlin_net.py`）
+
+```yaml
+encoder: Merlin I3ResNet (ResNet-152 膨胀), return_skips=True
+         权重 = release checkpoint 的 encode_image.i3_resnet.*，strict 加载
+         BN affine 冻结；默认 running stats 也用 Merlin 的（eval），E2 实测必须开 --adabn
+decoder: 照 MONAI SegResNetDS（E0 用的就是它）：反卷积上采样、skip 1×1 投影后相加、残差块
+         宽度 256/128/64/32/16；Z 只降 4 次（160→10），最后一级只在 X/Y 上 2×
+head:    1×1×1 conv, weight 零初始化 + bias −4（热图极稀疏，sigmoid(0)=0.5 的背景压不下去；
+         随机初始化还会让通道 sigmoid 饱和死掉）
+lr:      encoder 1e-5, decoder + head 2e-4（其余同 §5）
+params:  编码器 121.7 M + 解码器 3.1 M = 124.9 M
+speed:   ~35 s/epoch（fold 0 实测，bf16 + encoder checkpointing），GPU 峰值 ~32 GB
+```
+
+损失：`SoftDiceLoss` 的前景掩蔽改为**本样本所有通道 GT 前景的并集**。按通道各自掩蔽时，
+通道 j 在别的标志点上起的假峰完全不进 Dice（MSE/AWL 全图平均也压不住），实测 E2 的假峰
+77.8% 落在同病例另一个标志点上，val 全局 MRE 卡在 20 mm；改并集后同一折 ep34 就降到 3.22 mm。
+E0 的历史结果用的是旧掩蔽，**必须用新损失重跑才可比**（§12.2）。
+
+方向对齐：下游数据是 **LPS**，Merlin 预处理是 **RAS**；forward 里翻转 X/Y 两轴送编码器，输出翻回。
+不对齐时 fold 0 第 5 个 epoch val MRE 57.5 mm，对齐后 41.6 mm（同期 E0 47.2 mm）。
+
+### 5.2 E3 自监督配方（一次性，与折无关）
 
 **最终配置（2026-11-27 定）：E3c — SimSiam**。五臂对比（§12.7/§12.8）里它均值最好、长尾最短：
 **2.67 ± 0.21 mm**；E3b（长 SimMIM）2.78、E3d（SimSiam 加长/提 lr）2.80 都更差。交付用的编码器：
@@ -296,28 +341,30 @@ bash run_train.sh --grid merlin --fold N --arch merlin --adabn \
 最初选 SimMIM 是图它简单（无负样本、不受 batch 限制、复用 E2 解码器）；实测三个 SSL 变体
 下游差异都在噪声内，SimSiam 略优，故最终定为 E3c。
 
-### 5.2 E2 实现（`valve_train/merlin_net.py`）
+### 5.3 分割下游任务（E4：主动脉根 + 钙化）
 
-```yaml
-encoder: Merlin I3ResNet (ResNet-152 膨胀), return_skips=True
-         权重 = release checkpoint 的 encode_image.i3_resnet.*，strict 加载
-         BN affine 冻结；默认 running stats 也用 Merlin 的（eval），E2 实测必须开 --adabn
-decoder: 照 MONAI SegResNetDS（E0 用的就是它）：反卷积上采样、skip 1×1 投影后相加、残差块
-         宽度 256/128/64/32/16；Z 只降 4 次（160→10），最后一级只在 X/Y 上 2×
-head:    1×1×1 conv, weight 零初始化 + bias −4（热图极稀疏，sigmoid(0)=0.5 的背景压不下去；
-         随机初始化还会让通道 sigmoid 饱和死掉）
-lr:      encoder 1e-5, decoder + head 2e-4（其余同 §5）
-params:  编码器 121.7 M + 解码器 3.1 M = 124.9 M
-speed:   ~35 s/epoch（fold 0 实测，bf16 + encoder checkpointing），GPU 峰值 ~32 GB
+**数据**：下游 420 的 Merlin 裁剪图；mask = `work/prep/merlin/<case>/root_crop.nii.gz`（337 例）/
+`calcification_crop.nii.gz`（403 例），二值 {0,1}，与原图同网格。按标志点任务的同一套 fold；
+只保留有 mask 的病例（各折 train/val 少 1–13 例），缺 mask 直接排除（不当作全零监督）。
+carry 230 例作外部集（root 160 / calc 226）。
+
+| 项 | 配置 |
+|---|---|
+| 模型 | MerlinUNet，E3c 编码器初始化 `logs/20261125_184020/encoder.pth`，head 1 通道 |
+| loss | BCEWithLogits(pos_weight) + Dice；pos_weight root 5 / calc 50 |
+| 优化 | AdamW 解码器 2e-4 / 编码器 1e-5，wd 1e-5，batch 2，bf16，warmup 10 + cosine |
+| 增强 | 同标志点任务；mask 用 nearest 同步 warp；禁翻转 |
+| 验证 | 逐例硬 Dice / IoU（0.5 阈值）；按 val Dice 早停（patience 50，每 5 epoch） |
+| 预算 | 300 epoch 上限；实测 ~34 s/epoch（58 iter），稳态显存 ~22 GiB |
+
+```bash
+bash run_seg.sh --target root --fold N --arch merlin --adabn \
+  --merlin-ckpt logs/20261125_184020/encoder.pth
+bash run_seg.sh --target calc --fold N --arch merlin --adabn \
+  --merlin-ckpt logs/20261125_184020/encoder.pth
+# 从零基线（可选）：bash run_seg.sh --target root --arch segresnet
+# carry 外部：python -m valve_train.seg --target root --split external --eval-ckpt logs/<TS>/best.pth
 ```
-
-损失：`SoftDiceLoss` 的前景掩蔽改为**本样本所有通道 GT 前景的并集**。按通道各自掩蔽时，
-通道 j 在别的标志点上起的假峰完全不进 Dice（MSE/AWL 全图平均也压不住），实测 E2 的假峰
-77.8% 落在同病例另一个标志点上，val 全局 MRE 卡在 20 mm；改并集后同一折 ep34 就降到 3.22 mm。
-E0 的历史结果用的是旧掩蔽，**必须用新损失重跑才可比**（§12.2）。
-
-方向对齐：下游数据是 **LPS**，Merlin 预处理是 **RAS**；forward 里翻转 X/Y 两轴送编码器，输出翻回。
-不对齐时 fold 0 第 5 个 epoch val MRE 57.5 mm，对齐后 41.6 mm（同期 E0 47.2 mm）。
 
 ---
 
@@ -357,6 +404,7 @@ Merlin 栅格（224×224×160，batch 4）实测 **76–83 s/epoch**（E0 三折
 | E3 3 折 | ✅ 实测 **4.23 h**（1.46/1.75/1.02 h；早停 139/159/89，37–41 s/epoch） |
 | E3b / E3c（更强 SSL，条件实验） | ✅ 实测 6.87 h / 6.60 h（SSL 2.80 / 2.71 h + 3 折 4.07 / 3.89 h；§12.7） |
 | E3d（SimSiam 200 ep / enc lr 2e-5，条件实验） | ✅ 实测 9.92 h（SSL 5.41 + 3 折 4.51 h；§12.8） |
+| E4 root/calc 分割（6 折次，E3c 初始化） | 进行中：实测 ~34 s/epoch → 300 epoch 上限 2.8 h/折；早停后估计合计 10–17 h |
 | 条件触发的单折实验 | 每个 5–10 h |
 
 必做部分已全部跑完：实测合计约 **34.3 h**（数据 3.6 + E0 9.75 + E2 4.87 + E0 重跑 10.96 + SSL 0.84 + E3 4.23）。另有条件实验 E3b/E3c/E3d 合计 **23.4 h**（§12.7/§12.8）。
@@ -373,6 +421,7 @@ valve_prep/
 valve_train/
 ├── data.py          # 数据集、GPU 合成热图、几何增强、亚体素峰值（demo() 自检）
 ├── losses.py        # MSE + SoftDice + AdaptiveWing（三态 existence mask）
+├── seg.py           # E4 分割（root/calc）：BCE+Dice、val Dice 早停、--split external
 ├── ssl.py           # E3 自监督（SimSiam 默认 / 掩码可选），输出编码器权重
 └── train.py         # SegResNetDS / --arch merlin 训练、验证、早停、TensorBoard；--adabn
 ```
@@ -387,8 +436,8 @@ Merlin 栅格数据（420 例下游）已跑通训练栈自检；**E10 的 1864 
 4. ~~重建 1864 例数据~~ ⏸ 已停止（E10 暂缓）；需要时 localize → crop → targets → qa → split 重跑
 5. ~~登记剩余 1346 例~~ ⏸ 随 E3 一起做（`convert-pretrain --include-unlabeled` + localize/crop）
 6. ~~冒烟 1 epoch + 实测 epoch 时间，更新 §7~~ ✅ 76–83 s/epoch，§7 已更新
-7. ~~接 Merlin 编码器（`--arch merlin`）~~ ✅ `valve_train/merlin_net.py`；~~`ssl.py`~~ ✅ 已写并冒烟（§5.1），等 2790 数据
-8. ~~E0 3 折~~ ✅（§12.1）；~~E2 3 折~~ ✅（§12.3）；~~E0 并集 Dice 重跑~~ ✅（§12.4）；~~E3~~ ✅ 2.91 ± 0.20 mm（§12.6）；~~更强 SSL（E3b/E3c）~~ ✅ 2.78 / 2.67 mm（§12.7）；~~E3d~~ ✅ 2.80 mm（§12.8，未超 E3c）→ **交付臂 = E3c**（`logs/20261125_184020/encoder.pth`）；剩余候选（BYOL/增强/多尺度）或 carry 外部/E10 按需
+7. ~~接 Merlin 编码器（`--arch merlin`）~~ ✅ `valve_train/merlin_net.py`；~~`ssl.py`~~ ✅ 已写并冒烟（§5.2），等 2790 数据
+8. ~~E0 3 折~~ ✅（§12.1）；~~E2 3 折~~ ✅（§12.3）；~~E0 并集 Dice 重跑~~ ✅（§12.4）；~~E3~~ ✅ 2.91 ± 0.20 mm（§12.6）；~~更强 SSL（E3b/E3c）~~ ✅ 2.78 / 2.67 mm（§12.7）；~~E3d~~ ✅ 2.80 mm（§12.8，未超 E3c）→ **交付臂 = E3c**（`logs/20261125_184020/encoder.pth`）；剩余候选（BYOL/增强/多尺度）或 carry 外部按需；后续 E5–E7 见 §4，E10 暂缓
 
 ---
 
@@ -400,7 +449,7 @@ Merlin 栅格数据（420 例下游）已跑通训练栈自检；**E10 的 1864 
 | W2 | ~~E0 3 折~~ ✅（3.89 mm）+ 接 Merlin / 写 ssl.py | — |
 | W3–4 | ~~E2 各 3 折~~ ✅ 4.9 h + ~~E0 重跑~~ ✅ 11.0 h（并集 Dice） | — |
 | W4–5 | ~~E3：重建 2790（4.2 h）→ 自监督（50 min）→ 3 折（4.2 h）~~ ✅ | — |
-| W5 末 | ~~出结论~~ ✅（§12.6）：Merlin 与大错更少有关，精度无稳定增益；域内自监督无增益 | 条件实验按结论触发（E10 数据消融排在最前） |
+| W5 末 | ~~出结论~~ ✅（§12.6）：Merlin 与大错更少有关，精度无稳定增益；域内自监督无增益 | 后续按 E4 → E5–E7 推进（E10 暂缓） |
 
 ---
 
@@ -645,10 +694,10 @@ budget: 100 iter/epoch × 30 epoch = 3000 iter
 |---|---|---|---|---|---|---|
 | masked L1 | 0.242 | 0.055 | 0.045 | 0.038 | 0.0161 | 0.0165 |
 
-- 实测 **1.00 s/iter**、**50 min** 跑完（§5.1 原估 ~1 h，吻合；更早的 11 h 估计作废）。
+- 实测 **1.00 s/iter**、**50 min** 跑完（§5.2 原估 ~1 h，吻合；更早的 11 h 估计作废）。
 - 产物 `logs/20261124_185108/encoder.pth`（466 MB，934 个键，带 `encode_image.i3_resnet.` 前缀；
   2026-11-25 起训练产物统一按 `logs/<日期>/` 存放，`work/ssl/e3` 是软链接），
-  `build_encoder` strict 加载已验证（§5.1 冒烟）。
+  `build_encoder` strict 加载已验证（§5.2 冒烟）。
 - 3 折微调 2026-11-24 23:22 启动：`bash run_train.sh --grid merlin --fold N --arch merlin --adabn
   --merlin-ckpt work/ssl/e3/encoder.pth`，结果记 §12.6。
 
@@ -864,4 +913,5 @@ conda activate ctafdm            # python 3.12, torch 2.9.1+cu128, monai 1.6.2, 
 - Blackwell（sm_120）必须 cu128 及以上
 - `pypi.org` / `download.pytorch.org` 直连不通，走 tuna（已写进 `~/.config/pip/pip.conf`）
 - conda 通道已指向 tuna 的 `pkgs/main` + `pkgs/r`；但 tuna 的 `/anaconda/archive/` 有反爬，装 Anaconda 本体要用 `repo.anaconda.com`
+- 2026-11-30 GPU 驱动在 seg 冒烟时掉线（`nvidia-smi` 无法通信、nvidia 内核模块消失，卡仍在 PCI 上）；重启机器后恢复。正式跑前已用短冒烟复测
 - release 数据 420 例下游 + 2790 例预训练全部在 `/media/dell/.../valve_release_v1_20261113`
