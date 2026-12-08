@@ -1,7 +1,10 @@
 #!/bin/bash
 # 用法: bash run_seg.sh --target root|calc [其余 seg.py 参数]
 #   主动脉根: bash run_seg.sh --target root --arch merlin --adabn --merlin-ckpt logs/20261125_184020/encoder.pth
-#   钙化:     bash run_seg.sh --target calc --arch merlin --adabn --merlin-ckpt logs/20261125_184020/encoder.pth
+#   钙化:     bash run_seg.sh --target calc --arch merlin --adabn --merlin-ckpt logs/20261125_184020/encoder.pth \
+#               --patch 64,64,32 --w-bce 0.1 --sw --val-interval 20
+#   E4b:      上面的基础上再加 --fg-jitter 0.25 --tversky-alpha 0.3 --tversky-beta 0.7 \
+#               --epochs 600 --val-interval 40 --patience 80
 #   从零基线: bash run_seg.sh --target root --arch segresnet
 #
 # 每次启动：
