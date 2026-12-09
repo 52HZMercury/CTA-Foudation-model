@@ -27,3 +27,7 @@ Thumbs.db
 
 # 临时诊断脚本
 /.check/
+
+# 患者标签（含 ID）
+docs/LBBB.xlsx
+docs/lbbb_labels.csv

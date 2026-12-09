@@ -66,7 +66,8 @@ class I3ResNet(torch.nn.Module):
     def forward(self, x):
         skips = []
         x = x.permute(0, 1, 4, 2, 3)
-        x = torch.cat((x, x, x), dim=1)
+        if x.shape[1] == 1:          # 下游多通道输入（如 image×mask）直接用 3 通道
+            x = torch.cat((x, x, x), dim=1)
         if self.return_skips:
             skips.append(x.permute(0, 1, 3, 4, 2))
         x = self.conv1(x)
