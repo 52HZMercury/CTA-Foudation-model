@@ -1,5 +1,8 @@
-# Merlin × Valve 实验日志 (v0.22 · Merlin 栅格)
+# Merlin × Valve 实验日志 (v0.23 · Merlin 栅格)
 
+> **v0.23**（2026-12-09）：**E7 LBBB 分类启动**：huaxi 140 例标签（74/66 正负），11 通道输入
+> （image、image×root、image×calc、root、calc、5 点热图、瓣环环），E3c 编码器，3 折；结果待补（§5.4）。
+>
 > **v0.22**（2026-12-03）：**E4c 钙化集成**：同折 E4 + E4b 滑窗概率平均（0.7/0.3）→ **SW Dice 0.716 ± 0.025**
 > （E4 0.687、E4b 0.685）；权重/阈值在 3 折 val 上选，需 carry 外部复核（§12.11）。
 >
@@ -107,7 +110,7 @@ E2 Merlin 权重、E3 Merlin + 自监督（最终 E3c SimSiam）。
    （中位 1.88 vs 2.23–2.26 mm）；可复现的收益只有"大错更少"（>10 mm：E0 10 / E2 5 / E3c 1）。
 2. **域内自监督**：四个变体里 E3c（SimSiam 100 ep）最优；相对 E2 −0.21 mm、CI 跨 0，**无统计显著增益**；
    加长/提 lr（E3d）反而更差。SSL 的收益同样集中在长尾。
-3. 其余：**E4 分割**完成：root 整卷 Dice 0.948，calc 滑窗 Dice 0.687（§12.9）；E4b 0.685、**E4c 集成 0.716**（§12.10–12.11）；E10 暂缓；后续 **E5–E7** 见 §4。
+3. 其余：**E4 分割**完成：root 整卷 Dice 0.948，calc 滑窗 Dice 0.687（§12.9）；E4b 0.685、**E4c 集成 0.716**（§12.10–12.11）；**E7 LBBB 分类在跑**；E10 暂缓；后续 **E5–E6** 见 §4。
 
 细项：E0 重跑 §12.4；SSL 消融 §12.6–12.8；分割配方 §5.3。
 
@@ -262,7 +265,7 @@ CT patch (B,1,224,224,160)
 |---|---|---|
 | **E5** | **瓣环平面自动定位**：整理并复用现有 CNN 代码，输出平面方向与中心点；以瓣环平面建立统一的方向和中心参照，便于比较不同病例的钙化位置及其与解剖结构的相对距离 | 平面夹角 **4°**，中心点距离约 **2 mm** |
 | **E6** | **窦最低点与左冠开口定位**：针对二叶瓣和三叶瓣，先用 CNN 建立定位基线，再尝试强化学习通过逐步修正改善 | 平均距离 **"+1 mm 左右"** |
-| **E7** | **钙化三维坐标与 LBBB 预测**：建立钙化的三维坐标描述，设计两条技术路线并比较；把钙化空间分布与 LBBB 预测关联，分析关键钙化区域对预测的贡献，增强可解释性 | 最好 **F1 = 0.85** |
+| **E7** | **钙化/LBBB 预测**：端到端分类——11 通道输入（image、image×root、image×calc、root、calc、5 点热图、瓣环环），标签 LBBB_outcome（huaxi 140 例，74/66），E3c 编码器，3 折；2026-12-09 起跑，§5.4 | 最好 **F1 = 0.85** |
 
 E6 用关键解剖点确定局部位置与方向；先以 CNN 建立基线，再检验强化学习能否通过逐步修正进一步改善定位。
 
@@ -355,6 +358,30 @@ bash run_ssl.sh                       # 默认 E3c（SimSiam 100 ep），产物 
 bash run_train.sh --grid merlin --fold N --arch merlin --adabn \
   --merlin-ckpt logs/20261125_184020/encoder.pth
 ```
+
+### 5.4 E7 LBBB 二分类
+
+**数据**：`work/prep/lbbb_labels.csv`（由 `docs/LBBB.xlsx` 转换，患者级）。与下游 huaxi 按 PID 对齐：
+**140/190** 有标签（outcome 74 正 / 66 负；strict 69/71），其中 127 例 root+calc mask 齐全；
+按标志点任务同一套 fold，每折 val 40–44、train 83–87。
+
+**输入 11 通道**（Merlin 栅格 224×224×160）：
+`image`、`image×root`、`image×calc`、`root`、`calc`、`L/R/N/LCA/RCA` 5 个高斯热图、`annulus_ring`
+（GT 栅格来自 `targets/`；缺失的瓣环/点通道补零）。注意这是 **oracle GT 输入**；可部署版本应换成
+上游 E4/标志点模型的预测。
+
+**模型**：Merlin I3ResNet（E3c 初始化 `logs/20261125_184020/encoder.pth`，AdaBN），第一层卷积扩到 11 通道
+（前 3 通道用预训练权重，其余用三通道均值初始化）；layer4 GAP → dropout 0.3 → 512 → 1。
+
+**训练**：BCEWithLogits（pos_weight=neg/pos）；head lr 2e-4、encoder 1e-5，wd 1e-5，batch 4，bf16，
+warmup 10 + cosine；300 epoch 上限，每 5 epoch 验证，按 val AUC 存 best/早停。
+**指标**：F1（主）、AUC、准确率、敏感度、特异度；目标 F1 0.85。
+
+```bash
+bash run_cls.sh --fold N --arch merlin --adabn \
+  --merlin-ckpt logs/20261125_184020/encoder.pth
+```
+2026-12-09 14:13 起跑 3 折（fold 0 `logs/20261209_141352`）；每 epoch ~30 s，预计每折 1.5–2.5 h。
 
 最初选 SimMIM 是图它简单（无负样本、不受 batch 限制、复用 E2 解码器）；实测三个 SSL 变体
 下游差异都在噪声内，SimSiam 略优，故最终定为 E3c。
