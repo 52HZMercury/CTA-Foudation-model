@@ -29,5 +29,5 @@ Thumbs.db
 /.check/
 
 # 患者标签（含 ID）
-docs/LBBB.xlsx
+docs/LBBB*.xlsx
 docs/lbbb_labels.csv
