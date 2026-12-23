@@ -21,9 +21,10 @@ WORK = os.environ.get(
 
 LANDMARKS = ["L", "R", "N", "LCA", "RCA"]
 
-# 只有一种栅格：Merlin 原生 spacing
+# 主栅格：Merlin 原生 spacing；merlin_fine 是 E6 用的细栅格（1.0×1.0×1.5 mm，同尺寸同中心）
 GRIDS = {
     "merlin": dict(spacing=(1.5, 1.5, 3.0), size=(224, 224, 160), hu=(-1000.0, 1000.0)),
+    "merlin_fine": dict(spacing=(1.0, 1.0, 1.5), size=(224, 224, 160), hu=(-1000.0, 1000.0)),
 }
 
 # 裁剪中心相对主动脉根质心的偏移（世界坐标，LPS：+x 左、+y 后、+z 上）
